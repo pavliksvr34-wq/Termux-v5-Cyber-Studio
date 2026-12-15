@@ -1,0 +1,51 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.pavliksvr34.cyberstudio.companion"
+    compileSdk 36
+
+    defaultConfig {
+        // Production identity remains unchanged. Do not install this production variant over the
+        // legacy Termux Fork until its shared-UID/signature/data migration is explicitly approved.
+        applicationId "com.pavliksvr34.cyberstudio"
+        minSdk 23
+        targetSdk 36
+        versionCode 1
+        versionName "0.1.0"
+    }
+
+    flavorDimensions += "identity"
+    productFlavors {
+        production {
+            dimension "identity"
+            applicationId "com.pavliksvr34.cyberstudio"
+        }
+        sandbox {
+            dimension "identity"
+            // sandboxDebug resolves to com.pavliksvr34.cyberstudio.test and can coexist with
+            // the known legacy package com.pavliksvr34.cyberstudio.
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        debug {
+            // No custom signing key is configured here.
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.13.0"
+}

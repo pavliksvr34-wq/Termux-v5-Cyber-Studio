@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cyber Studio</string>
+    <string name="connection_check_placeholder_result">Placeholder only. No Intent was sent and no command was executed.</string>
+</resources>
