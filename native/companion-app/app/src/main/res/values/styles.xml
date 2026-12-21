@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CyberStudioCompanion" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#54F2B5</item>
+        <item name="android:windowBackground">#070B11</item>
+        <item name="android:statusBarColor">#070B11</item>
+        <item name="android:navigationBarColor">#070B11</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
