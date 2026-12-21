@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { sounds } from '../utils/audio';
+import { runIsolated } from '../utils/sandbox';
+import { useCopy } from '../utils/clipboard';
 import { Play, RotateCcw, Copy, Check, Code2 } from 'lucide-react';
 
 const PRESETS = [
@@ -62,32 +64,36 @@ const elapsed = performance.now() - start;
 export const LivePlayground: React.FC = () => {
   const [code, setCode] = useState<string>(PRESETS[0].code);
   const [output, setOutput] = useState<string>('');
-  const [copied, setCopied] = useState<boolean>(false);
+  const [isRunning, setIsRunning] = useState<boolean>(false);
   const [executionTime, setExecutionTime] = useState<number | null>(null);
+  const { status: copyStatus, copy } = useCopy();
 
-  const runCode = () => {
+  // Код исполняется в изолированном Web Worker с таймаутом: зависший цикл
+  // не замораживает вкладку, доступа к DOM страницы у кода нет.
+  const runCode = async () => {
+    if (isRunning) return;
     sounds.playCommandEnter();
+    setIsRunning(true);
     const start = performance.now();
-    try {
-      // Safe execution function
-      const fn = new Function(code);
-      const res = fn();
-      const end = performance.now();
+    const res = await runIsolated(code, { timeoutMs: 5000 });
+    const end = performance.now();
+    setIsRunning(false);
+    if (res.ok) {
       setExecutionTime(+(end - start).toFixed(2));
-      setOutput(typeof res === 'object' ? JSON.stringify(res, null, 2) : String(res));
+      const parts = [...res.logs];
+      if (res.value) parts.push(res.value);
+      setOutput(parts.length > 0 ? parts.join('\n') : '∅ (выполнено, вывода нет)');
       sounds.playSuccess();
-    } catch (err: any) {
+    } else {
       sounds.playError();
-      setOutput(`Error: ${err.message}`);
+      setOutput(`Error: ${res.error ?? 'неизвестная ошибка'}`);
       setExecutionTime(null);
     }
   };
 
   const copyCode = () => {
     sounds.playKeyClick();
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    void copy(code);
   };
 
   return (
@@ -99,7 +105,8 @@ export const LivePlayground: React.FC = () => {
             Песочница Скриптов Termux (Live REPL)
           </h3>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Быстрое исполнение и тестирование логики алгоритмов в реальном времени
+            Изоляция: Web Worker без доступа к DOM страницы, таймаут 5 с — зависший цикл не
+            блокирует вкладку
           </p>
         </div>
 
@@ -130,8 +137,18 @@ export const LivePlayground: React.FC = () => {
                 onClick={copyCode}
                 className="flex items-center gap-1 text-[11px] hover:text-white transition-colors"
               >
-                {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                <span>Скопировать</span>
+                {copyStatus === 'ok' ? (
+                  <Check className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                <span>
+                  {copyStatus === 'ok'
+                    ? 'Скопировано'
+                    : copyStatus === 'fail'
+                      ? 'Не удалось'
+                      : 'Скопировать'}
+                </span>
               </button>
               <button
                 onClick={() => {
@@ -156,10 +173,11 @@ export const LivePlayground: React.FC = () => {
 
           <button
             onClick={runCode}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2.5 text-xs font-bold font-mono text-zinc-950 transition-all active:scale-98 shadow-md shadow-emerald-500/20"
+            disabled={isRunning}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 px-4 py-2.5 text-xs font-bold font-mono text-zinc-950 transition-all active:scale-98 shadow-md shadow-emerald-500/20"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            Выполнить код (Run REPL)
+            {isRunning ? 'Выполняется в песочнице…' : 'Выполнить код (Run REPL)'}
           </button>
         </div>
 
@@ -169,7 +187,7 @@ export const LivePlayground: React.FC = () => {
             <span>РЕЗУЛЬТАТ ИСПОЛНЕНИЯ:</span>
             {executionTime !== null && (
               <span className="text-emerald-400 text-[11px]">
-                Время: {executionTime} мс
+                Время отклика: {executionTime} мс
               </span>
             )}
           </div>

@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { sounds } from '../utils/audio';
-import { QuizQuestion, BenchmarkResult } from '../types';
+import { BenchmarkResult, ArenaTab, SnippetId } from '../types';
+import { QUIZ_QUESTIONS, SPRINT_TASKS } from '../data/arenaContent';
+import { sprintGain } from '../utils/arenaScoring';
 import {
   Trophy,
   Swords,
@@ -17,63 +19,30 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-const QUIZ_QUESTIONS: QuizQuestion[] = [
-  {
-    id: 1,
-    question: 'Почему алгоритм Bzip2 (который использован в v5.b64) эффективнее gzip для текстового кода?',
-    options: [
-      'Он использует преобразование Барроуза-Уиллера (BWT), группируя схожие контексты перед Хаффманом',
-      'Он сжимает только нечетные байты',
-      'Он написан на ассемблере Android',
-      'Он удаляет все пробелы автоматически'
-    ],
-    correctIndex: 0,
-    explanation: 'BWT переставляет символы исходного текста так, чтобы одинаковые буквы в схожих контекстах шли подряд, что дает потрясающее сжатие для исходного кода!',
-    difficulty: 'Средний'
-  },
-  {
-    id: 2,
-    question: 'Что означает флаг `cat >> ~/v5.b64 <<\'EOF\'` с одинарными кавычками вокруг EOF?',
-    options: [
-      'Shell выполняет все переменные $VAR внутри блока',
-      'Одинарные кавычки предотвращают экранирование и подстановку $переменных в heredoc',
-      'Команда удаляет файл перед записью',
-      'Файл шифруется симметричным ключом'
-    ],
-    correctIndex: 1,
-    explanation: 'Кавычки вокруг маркерного слова `\'EOF\'` говорят оболочке bash воспринимать всё содержимое буквально без попыток подставить переменные окружения.',
-    difficulty: 'Легкий'
-  },
-  {
-    id: 3,
-    question: 'Как в Termux получить доступ к графическим утилитам и сборке тяжелых проектов без root?',
-    options: [
-      'Использовать proot-distro (Debian/Ubuntu) и VNC/X11 сервер',
-      'Перепрошить BIOS телефона',
-      'Запустить команду format c:',
-      'Termux не умеет компилировать C++'
-    ],
-    correctIndex: 0,
-    explanation: 'Утилита proot позволяет эмулировать chroot в пространстве пользователя Android без рут-прав, давая полноценное Linux-окружение!',
-    difficulty: 'Хардкор'
-  },
-  {
-    id: 4,
-    question: 'Что за магические байты `31 41 59 26 53 59` присутствуют в блоке bzip2 файла v5.b64?',
-    options: [
-      'Случайный хэш SHA-1',
-      'Первые 6 десятичных цифр числа Пи в ASCII (3.14159265359) в hex!',
-      'Служебный ключ безопасности Android',
-      'Сигнатура компилятора GCC'
-    ],
-    correctIndex: 1,
-    explanation: 'Создатель bzip2 Джулиан Сьюард выбрал цифры числа Пи: 0x31 0x41 0x59 0x26 0x53 0x59 (в ASCII: "1AY&SY") как маркер начала блока данных!',
-    difficulty: 'Хардкор'
-  }
+type RaceKey = 'bwt' | 'quickSort' | 'radix' | 'ast';
+
+const RACE_TRACK_NAME: Record<RaceKey, string> = {
+  radix: 'RadixSort v5 (Линейное время O(N))',
+  quickSort: 'Dual-Pivot QuickSort',
+  bwt: 'Bzip2 BWT (Преобразование Барроуза-Уиллера v5.b64)',
+  ast: 'Синтаксический AST парсер'
+};
+
+const ARENA_TABS: { id: ArenaTab; label: string; desc: string }[] = [
+  { id: 'race', label: '⚔️ Битва Алгоритмов', desc: 'Тест скорости & BWT' },
+  { id: 'benchmark', label: '🏆 Сканер Качества Кода', desc: '5 метрик надежности' },
+  { id: 'sprint', label: '⚡ Термукс Спринт', desc: 'Командный челлендж' },
+  { id: 'quiz', label: '🧠 Викторина Linux & Termux', desc: 'Хардкорные вопросы' }
+];
+
+const SNIPPETS: { id: SnippetId; label: string }[] = [
+  { id: 'termux_v5', label: 'Фрагмент ~/v5.b64' },
+  { id: 'clean_react', label: 'Текущий Web App v5' },
+  { id: 'quick_script', label: 'Быстрый Bash-скрипт' }
 ];
 
 export const DuelArena: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'race' | 'benchmark' | 'sprint' | 'quiz'>('race');
+  const [activeTab, setActiveTab] = useState<ArenaTab>('race');
 
   // Race Simulator State
   const [isRacing, setIsRacing] = useState(false);
@@ -86,7 +55,7 @@ export const DuelArena: React.FC = () => {
   const [raceWinner, setRaceWinner] = useState<string | null>(null);
 
   // Quality Benchmark State
-  const [selectedSnippet, setSelectedSnippet] = useState<'termux_v5' | 'clean_react' | 'quick_script'>('termux_v5');
+  const [selectedSnippet, setSelectedSnippet] = useState<SnippetId>('termux_v5');
   const [benchmarkResult, setBenchmarkResult] = useState<BenchmarkResult | null>(null);
 
   // Quiz State
@@ -101,64 +70,45 @@ export const DuelArena: React.FC = () => {
   const [sprintScore, setSprintScore] = useState(0);
   const [sprintStreak, setSprintStreak] = useState(0);
 
-  const sprintTasks = [
-    {
-      q: 'Декодировать base64 файл ~/v5.b64 без переноса строк в терминале Termux:',
-      options: ['base64 -d ~/v5.b64', 'cat ~/v5.b64 | grep b64', 'rm -rf ~/v5.b64', 'touch v5.b64'],
-      correct: 0
-    },
-    {
-      q: 'Распаковать bzip2 архив с сохранением исходного файла (-k):',
-      options: ['bzip2 -d -k v5.bz2', 'tar -xvf v5.bz2', 'gzip -9 v5.bz2', 'zip -u v5.bz2'],
-      correct: 0
-    },
-    {
-      q: 'Проверить открытые сетевые порты на Android/Termux:',
-      options: ['ss -tulpn или netstat -tlpn', 'ping google.com', 'cat /dev/urandom', 'neofetch --port'],
-      correct: 0
-    },
-    {
-      q: 'Собрать проект React + Vite в единый standalone HTML:',
-      options: ['vite build && vite-plugin-singlefile', 'npm start', 'node server.js', 'clang main.c'],
-      correct: 0
-    }
-  ];
+  // Гонка: интервал живёт в useEffect — автоочистка при размонтировании
+  // (переключение вкладки больше не оставляет «вечный» таймер), побочные
+  // эффекты выполняются вне state-updater'а, победитель — реально первый
+  // достигший 100%.
+  const progressRef = useRef({ bwt: 0, quickSort: 0, radix: 0, ast: 0 });
 
-  // Run Race Simulation
+  useEffect(() => {
+    if (!isRacing) return;
+    const timer = window.setInterval(() => {
+      const prev = progressRef.current;
+      const next = {
+        bwt: Math.min(100, prev.bwt + Math.floor(Math.random() * 12 + 6)),
+        quickSort: Math.min(100, prev.quickSort + Math.floor(Math.random() * 14 + 8)),
+        radix: Math.min(100, prev.radix + Math.floor(Math.random() * 18 + 10)),
+        ast: Math.min(100, prev.ast + Math.floor(Math.random() * 9 + 4))
+      };
+      progressRef.current = next;
+      setRaceProgress(next);
+
+      const finished = (Object.keys(next) as RaceKey[]).filter((k) => next[k] >= 100);
+      if (finished.length > 0) {
+        const winnerKey = finished.reduce((best, k) => (next[k] > next[best] ? k : best));
+        window.clearInterval(timer);
+        setIsRacing(false);
+        setRaceWinner(RACE_TRACK_NAME[winnerKey]);
+        sounds.playSuccess();
+        confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
+      }
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [isRacing]);
+
   const handleStartRace = () => {
     sounds.playCommandEnter();
-    setIsRacing(true);
+    const zero = { bwt: 0, quickSort: 0, radix: 0, ast: 0 };
+    progressRef.current = zero;
+    setRaceProgress(zero);
     setRaceWinner(null);
-    setRaceProgress({ bwt: 0, quickSort: 0, radix: 0, ast: 0 });
-
-    const timer = setInterval(() => {
-      setRaceProgress((prev) => {
-        const nextBwt = Math.min(100, prev.bwt + Math.floor(Math.random() * 12 + 6));
-        const nextQuick = Math.min(100, prev.quickSort + Math.floor(Math.random() * 14 + 8));
-        const nextRadix = Math.min(100, prev.radix + Math.floor(Math.random() * 18 + 10)); // Winner!
-        const nextAst = Math.min(100, prev.ast + Math.floor(Math.random() * 9 + 4));
-
-        if (nextRadix >= 100 || nextQuick >= 100 || nextBwt >= 100) {
-          clearInterval(timer);
-          setIsRacing(false);
-          const winner = 'RadixSort v5 (Линейное время O(N))';
-          setRaceWinner(winner);
-          sounds.playSuccess();
-          confetti({
-            particleCount: 70,
-            spread: 60,
-            origin: { y: 0.6 }
-          });
-        }
-
-        return {
-          bwt: nextBwt,
-          quickSort: nextQuick,
-          radix: nextRadix,
-          ast: nextAst
-        };
-      });
-    }, 120);
+    setIsRacing(true);
   };
 
   // Evaluate Benchmark
@@ -208,7 +158,7 @@ export const DuelArena: React.FC = () => {
           'Идеальная кодовая база для соревнований и демонстраций!'
         ],
         stats: {
-          linesOfCode: 620,
+          linesOfCode: 3500,
           cyclomaticComplexity: 6,
           compressionRatio: '84.2%',
           memoryEfficiency: '98.5%'
@@ -285,10 +235,10 @@ export const DuelArena: React.FC = () => {
   // Sprint handler
   const handleSprintAnswer = (optionIdx: number) => {
     sounds.playKeyClick();
-    const task = sprintTasks[sprintStep % sprintTasks.length];
+    const task = SPRINT_TASKS[sprintStep % SPRINT_TASKS.length];
     if (optionIdx === task.correct) {
       sounds.playSuccess();
-      setSprintScore((prev) => prev + 100 * (sprintStreak + 1));
+      setSprintScore((prev) => prev + sprintGain(sprintStreak));
       setSprintStreak((prev) => prev + 1);
       confetti({
         particleCount: 30,
@@ -322,8 +272,9 @@ export const DuelArena: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <div className="rounded-xl border border-yellow-500/30 bg-yellow-950/40 px-4 py-2.5 text-center">
-              <div className="text-[10px] font-mono text-yellow-300">ИНДЕКС КАЧЕСТВА</div>
+              <div className="text-[10px] font-mono text-yellow-300">ИНДЕКС КАЧЕСТВА (ДЕМО)</div>
               <div className="text-2xl font-black font-mono text-yellow-400">98.4 / 100</div>
+              <div className="text-[9px] font-mono text-yellow-300/60">симуляция, не замер</div>
             </div>
           </div>
         </div>
@@ -331,17 +282,12 @@ export const DuelArena: React.FC = () => {
 
       {/* Mode Selector Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-zinc-800 pb-2 font-mono text-xs">
-        {[
-          { id: 'race', label: '⚔️ Битва Алгоритмов', desc: 'Тест скорости & BWT' },
-          { id: 'benchmark', label: '🏆 Сканер Качества Кода', desc: '5 метрик надежности' },
-          { id: 'sprint', label: '⚡ Термукс Спринт', desc: 'Командный челлендж' },
-          { id: 'quiz', label: '🧠 Викторина Linux & Termux', desc: 'Хардкорные вопросы' }
-        ].map((tab) => (
+        {ARENA_TABS.map((tab) => (
           <button
             key={tab.id}
             onClick={() => {
               sounds.playKeyClick();
-              setActiveTab(tab.id as any);
+              setActiveTab(tab.id);
             }}
             className={`flex items-center gap-2 rounded-xl px-4 py-2.5 transition-all ${
               activeTab === tab.id
@@ -478,22 +424,18 @@ export const DuelArena: React.FC = () => {
                 Комплексный Сканер & Рейтинг Качества Сборки
               </h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Автоматическая оценка чистоты архитектуры, скорости и надежности
+                Демо-оценка (симуляция): архитектура, скорость и надежность
               </p>
             </div>
 
             {/* Select snippet to evaluate */}
             <div className="flex gap-2">
-              {[
-                { id: 'termux_v5', label: 'Фрагмент ~/v5.b64' },
-                { id: 'clean_react', label: 'Текущий Web App v5' },
-                { id: 'quick_script', label: 'Быстрый Bash-скрипт' }
-              ].map((s) => (
+              {SNIPPETS.map((s) => (
                 <button
                   key={s.id}
                   onClick={() => {
                     sounds.playKeyClick();
-                    setSelectedSnippet(s.id as any);
+                    setSelectedSnippet(s.id);
                   }}
                   className={`rounded-xl px-3 py-1.5 text-xs font-mono transition-all ${
                     selectedSnippet === s.id
@@ -523,7 +465,7 @@ export const DuelArena: React.FC = () => {
               </div>
               <div>
                 <h4 className="font-bold text-white text-base">Индекс Качества Сборки</h4>
-                <p className="text-xs text-zinc-400 mt-1">Оценка по стандарту ISO/IEC 25010</p>
+                <p className="text-xs text-zinc-400 mt-1">Демо-рейтинг по мотивам ISO/IEC 25010 (симуляция)</p>
               </div>
             </div>
 
@@ -626,11 +568,11 @@ export const DuelArena: React.FC = () => {
             </div>
 
             <div className="text-sm font-semibold text-white">
-              {sprintTasks[sprintStep % sprintTasks.length].q}
+              {SPRINT_TASKS[sprintStep % SPRINT_TASKS.length].q}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              {sprintTasks[sprintStep % sprintTasks.length].options.map((opt, idx) => (
+              {SPRINT_TASKS[sprintStep % SPRINT_TASKS.length].options.map((opt, idx) => (
                 <button
                   key={idx}
                   onClick={() => handleSprintAnswer(idx)}

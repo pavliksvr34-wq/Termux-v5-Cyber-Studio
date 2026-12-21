@@ -1,4 +1,5 @@
 import { PayloadChunk } from '../types';
+import { crc32Hex } from '../utils/crc32';
 
 export const RAW_PAYLOAD_STRING = `001QlpoOTFBWSZTWduuQYMANan//+52ZiFz///////f/r////9//////+7//5AAYAAQAEAAYEfe~2dq
 0028Pex9N7Ap3w+c31VT73eXtUBsg1IUIvc7pU7gfSvAWzytZdW+jvnn07yqdim212PZ3auwAAO~auj
@@ -51,20 +52,33 @@ export const RAW_PAYLOAD_STRING = `001QlpoOTFBWSZTWduuQYMANan//+52ZiFz///////f/r
 049Y47bjK1RYaRDu7HRBG3T72U1qHXkrdh09UXQjfmlfz/oslm83fiA19U8vlOzuMchbttfHHLF~dwt
 050Tmbjkm5v5WIjzmdd972nOLle7wdsMzycKDUcrtJ2bWe+2vOSjublaS21BVJbNe`;
 
+const TAG_RE = /^[a-z0-9]{3}$/;
+const PREFIX_RE = /^\d{3}/;
+
+/**
+ * Разбор чанков. `valid` — проверка ФОРМАТА строки (префикс, непустые данные,
+ * валидная 3-значная метка, если она есть). Метки `~xxx` НЕ верифицируются:
+ * алгоритм исходного формата не документирован — это честно отмечено в UI.
+ * Последний чанк обрезанного потока может быть без метки — это ожидаемо.
+ */
 export function parsePayloadChunks(raw: string): PayloadChunk[] {
   const lines = raw.trim().split('\n');
   return lines.map((line, idx) => {
-    const lineNumMatch = line.match(/^(\d{3})/);
-    const lineNum = lineNumMatch ? parseInt(lineNumMatch[1], 10) : idx + 1;
-    const body = line.replace(/^\d{3}/, '');
+    const lineNumMatch = line.match(PREFIX_RE);
+    const lineNum = lineNumMatch ? parseInt(lineNumMatch[0], 10) : idx + 1;
+    const body = line.replace(PREFIX_RE, '');
     const parts = body.split('~');
-    const data = parts[0];
-    const checksum = parts[1] || '---';
+    const data = parts[0] ?? '';
+    const tag = parts.length > 1 ? (parts[1] ?? '') : '';
+    const tagPresent = parts.length > 1 && tag.length > 0;
+    const tagOk = !tagPresent || TAG_RE.test(tag);
+    const valid = Boolean(lineNumMatch) && data.length > 0 && tagOk;
     return {
       lineNum,
       data,
-      checksum,
-      valid: data.length > 0,
+      checksum: tagPresent ? tag : '',
+      tagPresent,
+      valid,
       length: data.length
     };
   });
@@ -72,12 +86,29 @@ export function parsePayloadChunks(raw: string): PayloadChunk[] {
 
 export const PARSED_CHUNKS = parsePayloadChunks(RAW_PAYLOAD_STRING);
 
+/**
+ * Self-check целостности встроенного payload: CRC32 (IEEE) всего текста
+ * сверяется с константой, зафиксированной в исходнике. Ловит случайную
+ * порчу данных в репозитории; это НЕ проверка исходных меток ~xxx.
+ */
+const PAYLOAD_CRC32_PINNED = '0x7BC9F35A';
+
+export const PAYLOAD_INTEGRITY = {
+  algorithm: 'CRC-32 (IEEE) встроенного текста',
+  pinned: PAYLOAD_CRC32_PINNED,
+  computed: crc32Hex(RAW_PAYLOAD_STRING),
+  get ok(): boolean {
+    return this.computed === this.pinned;
+  }
+};
+
 export const PAYLOAD_METRICS = {
   fileName: '~/v5.b64',
-  chunkCount: 50,
+  chunkCount: PARSED_CHUNKS.length,
   rawChars: RAW_PAYLOAD_STRING.length,
   payloadChars: PARSED_CHUNKS.reduce((acc, c) => acc + c.length, 0),
-  byteSize: 2692,
+  /** Размер после base64-декодирования payload-символов. */
+  byteSize: Math.floor(PARSED_CHUNKS.reduce((acc, c) => acc + c.length, 0) * 3 / 4),
   magicHeader: 'BZh9 (Bzip2, Block size 9 = 900k)',
   piConstantBlockMagic: '0x314159265359 (Pi digits: 1AY&SY)',
   blockCrc: '0xDBAE4183',
@@ -88,7 +119,8 @@ export const PAYLOAD_METRICS = {
   inUseBytes: 173,
   decodedBwtSymbols: 4156,
   bwtDecodedBytes: 9240,
-  identifiedContent: 'Сборка проекта Linux/Termux (Исходный код с кириллицей UTF-8, CSS/JS синтаксисом, тарболом и управляющими символами)',
+  identifiedContent:
+    'Сборка проекта Linux/Termux (Исходный код с кириллицей UTF-8, CSS/JS синтаксисом, тарболом и управляющими символами)',
   status: 'Incomplete chunk stream (Part 1 of multi-part archive)'
 };
 

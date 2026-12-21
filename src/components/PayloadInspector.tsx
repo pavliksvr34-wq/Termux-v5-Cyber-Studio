@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
 import {
   PARSED_CHUNKS,
-  COMMON_TOKENS_FOUND
+  COMMON_TOKENS_FOUND,
+  PAYLOAD_METRICS,
+  PAYLOAD_INTEGRITY
 } from '../data/userPayload';
+import { useCopy } from '../utils/clipboard';
+import type { InspectorTab } from '../types';
 import {
   Binary,
   Cpu,
@@ -28,15 +32,15 @@ export const PayloadInspector: React.FC<PayloadInspectorProps> = ({
   onOpenTerminalWithCommand,
   onGoToBuilder
 }) => {
-  const [activeTab, setActiveTab] = useState<'chunks' | 'hex' | 'bzip2' | 'tokens'>('chunks');
+  const [activeTab, setActiveTab] = useState<InspectorTab>('chunks');
   const [copiedLine, setCopiedLine] = useState<number | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
+  const { status: copyStatus, copy } = useCopy();
 
   const copyChunk = (lineNum: number, text: string) => {
     sounds.playKeyClick();
-    navigator.clipboard.writeText(text);
     setCopiedLine(lineNum);
-    setTimeout(() => setCopiedLine(null), 1800);
+    void copy(text);
   };
 
   const filteredChunks = PARSED_CHUNKS.filter(
@@ -98,8 +102,8 @@ export const PayloadInspector: React.FC<PayloadInspectorProps> = ({
             <FileCode className="h-4 w-4 text-emerald-400" />
             <span>Чанки</span>
           </div>
-          <div className="text-xl font-bold font-mono text-white">50 / 50</div>
-          <div className="text-[11px] text-emerald-400">100% получено</div>
+          <div className="text-xl font-bold font-mono text-white">{PAYLOAD_METRICS.chunkCount}</div>
+          <div className="text-[11px] text-yellow-400">часть 1 — поток обрезан</div>
         </div>
 
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 backdrop-blur">
@@ -107,8 +111,12 @@ export const PayloadInspector: React.FC<PayloadInspectorProps> = ({
             <Binary className="h-4 w-4 text-cyan-400" />
             <span>Объем</span>
           </div>
-          <div className="text-xl font-bold font-mono text-white">2,692 Б</div>
-          <div className="text-[11px] text-zinc-400">bzip2 компрессия</div>
+          <div className="text-xl font-bold font-mono text-white">
+            {PAYLOAD_METRICS.byteSize.toLocaleString('ru-RU')} Б
+          </div>
+          <div className="text-[11px] text-zinc-400">
+            после base64 ({PAYLOAD_METRICS.payloadChars.toLocaleString('ru-RU')} симв.)
+          </div>
         </div>
 
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 backdrop-blur">
@@ -148,16 +156,33 @@ export const PayloadInspector: React.FC<PayloadInspectorProps> = ({
         </div>
       </div>
 
+      {/* Целостность встроенного payload: честный self-check + границы проверки */}
+      <div
+        className={`rounded-xl border p-3 text-xs font-mono ${
+          PAYLOAD_INTEGRITY.ok
+            ? 'border-emerald-500/30 bg-emerald-950/20 text-emerald-300'
+            : 'border-red-500/50 bg-red-950/30 text-red-300'
+        }`}
+      >
+        {PAYLOAD_INTEGRITY.ok ? '✓' : '✗'} Self-check {PAYLOAD_INTEGRITY.algorithm}:{' '}
+        {PAYLOAD_INTEGRITY.computed}{' '}
+        {PAYLOAD_INTEGRITY.ok
+          ? `(совпадает с константой ${PAYLOAD_INTEGRITY.pinned} — данные не повреждены)`
+          : `(НЕ совпадает с константой ${PAYLOAD_INTEGRITY.pinned} — данные повреждены!)`}
+        {' · '}метки <code>~xxx</code> отображаются, но не верифицируются: алгоритм исходного
+        формата не документирован.
+      </div>
+
       {/* Tabs */}
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 sm:p-6 backdrop-blur space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-4">
           <div className="flex flex-wrap gap-2">
-            {[
+            {([
               { id: 'chunks', label: 'Чанки Base64 (50)', icon: FileCode },
               { id: 'hex', label: 'Hex & ASCII Дамп', icon: Binary },
               { id: 'bzip2', label: 'Анатомия Bzip2 Потока', icon: Database },
               { id: 'tokens', label: 'Анализ Символов & Кириллицы', icon: Layers }
-            ].map((tab) => {
+            ] as const).map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -165,7 +190,7 @@ export const PayloadInspector: React.FC<PayloadInspectorProps> = ({
                   key={tab.id}
                   onClick={() => {
                     sounds.playKeyClick();
-                    setActiveTab(tab.id as any);
+                    setActiveTab(tab.id);
                   }}
                   className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-mono font-medium transition-all ${
                     isActive
@@ -198,8 +223,13 @@ export const PayloadInspector: React.FC<PayloadInspectorProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs text-zinc-400 px-1 font-mono">
               <span>СТРОКА / СЕМЕНТ</span>
-              <span>ПРОВЕРКА CRC ~ЧЕК</span>
+              <span>МЕТКА CRC (ИСХОДНЫЙ ФОРМАТ, НЕ ПРОВЕРЕНА)</span>
             </div>
+            {copyStatus === 'fail' && (
+              <div className="text-xs text-red-400 px-1 font-mono">
+                Не удалось скопировать: буфер обмена недоступен в этом контексте.
+              </div>
+            )}
 
             <div className="max-h-[500px] overflow-y-auto space-y-2 pr-1 font-mono text-xs">
               {filteredChunks.map((chunk) => (
@@ -217,16 +247,23 @@ export const PayloadInspector: React.FC<PayloadInspectorProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 flex-shrink-0 self-end sm:self-auto">
-                    <span className="rounded bg-cyan-950/60 border border-cyan-800/40 px-2 py-0.5 text-[10px] text-cyan-300 font-semibold">
-                      ~{chunk.checksum}
-                    </span>
+                    {chunk.tagPresent ? (
+                      <span className="rounded bg-cyan-950/60 border border-cyan-800/40 px-2 py-0.5 text-[10px] text-cyan-300 font-semibold">
+                        ~{chunk.checksum}
+                      </span>
+                    ) : (
+                      <span className="rounded bg-yellow-950/60 border border-yellow-800/40 px-2 py-0.5 text-[10px] text-yellow-300 font-semibold">
+                        без метки · обрезан
+                      </span>
+                    )}
                     <span className="text-[10px] text-zinc-500">{chunk.length} симв.</span>
                     <button
                       onClick={() => copyChunk(chunk.lineNum, chunk.data)}
                       title="Скопировать чанк"
+                      aria-label={`Скопировать чанк ${chunk.lineNum}`}
                       className="rounded p-1 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
                     >
-                      {copiedLine === chunk.lineNum ? (
+                      {copyStatus === 'ok' && copiedLine === chunk.lineNum ? (
                         <Check className="h-3.5 w-3.5 text-emerald-400" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />

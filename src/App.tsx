@@ -1,6 +1,8 @@
-import { useState } from 'react';
-import { ThemeId } from './types';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { AppTab, ThemeId } from './types';
 import { THEMES } from './utils/themes';
+import { readStoredChoice, writeStored } from './utils/persistence';
+import { PAYLOAD_METRICS } from './data/userPayload';
 import { Navbar } from './components/Navbar';
 import { TerminalView } from './components/TerminalView';
 import { PayloadInspector } from './components/PayloadInspector';
@@ -14,18 +16,37 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
+const APP_TABS: readonly AppTab[] = ['arena', 'terminal', 'inspect', 'build'];
+const THEME_IDS = Object.keys(THEMES) as ThemeId[];
+
+interface PendingCommand {
+  text: string;
+  nonce: number;
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>('arena');
-  const [themeId, setThemeId] = useState<ThemeId>('termux');
+  const [activeTab, setActiveTab] = useState<AppTab>(() =>
+    readStoredChoice('cv5.tab', APP_TABS, 'arena')
+  );
+  const [themeId, setThemeId] = useState<ThemeId>(() =>
+    readStoredChoice('cv5.theme', THEME_IDS, 'termux')
+  );
   const [showMatrixOverlay, setShowMatrixOverlay] = useState<boolean>(false);
-  const [terminalInitialCmd, setTerminalInitialCmd] = useState<string>('');
+  const [pendingCommand, setPendingCommand] = useState<PendingCommand | null>(null);
+  const nonceRef = useRef(0);
+
+  useEffect(() => writeStored('cv5.tab', activeTab), [activeTab]);
+  useEffect(() => writeStored('cv5.theme', themeId), [themeId]);
 
   const currentTheme = THEMES[themeId];
 
   const handleOpenTerminalWithCmd = (cmd: string) => {
-    setTerminalInitialCmd(cmd);
+    nonceRef.current += 1;
+    setPendingCommand({ text: cmd, nonce: nonceRef.current });
     setActiveTab('terminal');
   };
+
+  const consumePendingCommand = useCallback(() => setPendingCommand(null), []);
 
   return (
     <div
@@ -63,11 +84,13 @@ export default function App() {
             <span className="text-zinc-500">|</span>
             <span className="text-zinc-400">ARCH: ARM64-V8A</span>
             <span className="text-zinc-500 hidden sm:inline">|</span>
-            <span className="text-zinc-400 hidden sm:inline">PAYLOAD: ~/v5.b64 (2.69 KB)</span>
+            <span className="text-zinc-400 hidden sm:inline">
+              PAYLOAD: {PAYLOAD_METRICS.fileName} ({(PAYLOAD_METRICS.byteSize / 1000).toFixed(2)} KB)
+            </span>
           </div>
 
           <div className="flex items-center gap-3 text-zinc-400">
-            <span className="text-cyan-400">CRC: 0xDBAE4183</span>
+            <span className="text-cyan-400">CRC: {PAYLOAD_METRICS.blockCrc}</span>
             <span className="text-zinc-500">|</span>
             <span className="text-yellow-400">СБОРКА: «КТО ЛУЧШЕ» S+</span>
           </div>
@@ -84,7 +107,8 @@ export default function App() {
             theme={currentTheme}
             onRunCMatrix={() => setShowMatrixOverlay(true)}
             onSwitchTab={(tab) => setActiveTab(tab)}
-            initialCommand={terminalInitialCmd}
+            initialCommand={pendingCommand}
+            onCommandConsumed={consumePendingCommand}
           />
         )}
 
