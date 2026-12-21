@@ -23,3 +23,35 @@ jobs:
         run: npm test
       - name: Сборка (single-file bundle)
         run: npm run build
+
+  companion:
+    name: Companion (native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Web-зависимости Companion
+        working-directory: native/companion-app/web
+        run: npm install --no-audit --no-fund
+      - name: verify-source
+        run: bash native/companion-app/scripts/verify-source.sh
+      - name: Сборка web UI (single-file в assets)
+        run: bash native/companion-app/scripts/build-web.sh
+      - name: Локализация и валидация ввода
+        run: bash native/companion-app/scripts/test-localization.sh
+      - name: JDK smoke-тесты
+        run: |
+          for s in native/companion-app/scripts/test-*.sh; do
+            case "$s" in
+              *test-localization.sh) continue ;;
+            esac
+            echo "::group::$(basename "$s")"
+            bash "$s"
+            echo "::endgroup::"
+          done

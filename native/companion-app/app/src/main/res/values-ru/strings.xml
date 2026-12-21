@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cyber Studio</string>
+    <string name="clear_history_title">Очистить историю задач?</string>
+    <string name="clear_history_message">Будет удалена только история задач Cyber Studio. Это не отменяет уже отправленные в Termux действия и не удаляет созданные ими файлы. Действие Termux ещё может выполняться; при удалении записи поздний результат может не сохраниться. Настройки Termux не изменятся.</string>
+    <string name="clear_history_button">Очистить историю задач</string>
+    <string name="clear_history_pending_title">Недавняя задача ещё ожидает результат</string>
+    <string name="clear_history_pending_message">Cyber Studio не очищает историю в течение 45 секунд ожидания ответа. После этого результат показывается как неизвестный; очистка истории не остановит то, что Termux ещё выполняет.</string>
+    <string name="clear_history_failed_notice">Не удалось удалить сохранённые результаты Cyber Studio.</string>
+    <string name="copy_setting_clipboard_label">Настройка внешних приложений Termux</string>
+    <string name="copy_setting_failed_notice">Буфер обмена недоступен.</string>
+    <string name="copy_starter_template_label">Стартовый файл Cyber Studio</string>
+    <string name="share_report_subject">Проверка связи Cyber Studio с Termux</string>
+    <string name="share_report_chooser">Поделиться результатом</string>
+    <string name="share_result_unavailable_notice">Не удалось открыть меню отправки Android.</string>
+    <string name="share_report_heading">Cyber Studio — проверка связи с Termux</string>
+    <string name="share_report_status">Статус:</string>
+    <string name="share_report_time">Время:</string>
+    <string name="share_report_exit_code">Код завершения:</string>
+    <string name="share_report_termux_error">Код ошибки Termux:</string>
+    <string name="share_report_message">Сообщение Termux:</string>
+    <string name="share_report_stdout">Вывод:</string>
+    <string name="share_report_stderr">Ошибки:</string>
+    <string name="share_report_truncated">Примечание: вывод был сокращён.</string>
+    <string name="share_report_local_only">Отправлено из сохранённого результата Cyber Studio.</string>
+    <string name="package_action_confirm_title">Проверьте действие с пакетами Termux</string>
+    <string name="package_action_cancel">Отмена</string>
+    <string name="package_action_confirm_button">Передать в Termux</string>
+    <string name="package_action_confirmation_summary">Запрошенное действие:\n%1$s</string>
+    <string name="package_action_refresh_warning">Обновятся индексы пакетов из репозиториев, настроенных в Termux. Потребуется сеть; локальный индекс будет изменён.</string>
+    <string name="package_action_upgrade_warning">Будет запрошено обновление всех пакетов, которые APT сейчас считает доступными для обновления. Пакеты могут скачиваться и заменяться; зависимости определяет APT.</string>
+    <string name="package_action_install_warning">Будет запрошена установка ровно перечисленных выше пакетов. APT может скачать пакеты и установить их зависимости.</string>
+    <string name="package_action_remove_warning">Будет запрошено удаление, но не полная очистка (purge), ровно перечисленных выше пакетов. Могут запускаться служебные сценарии пакетов; состояние установленных пакетов изменится.</string>
+    <string name="package_action_generic_warning">Это действие изменяет состояние пакетов, которыми владеет оригинальный Termux.</string>
+    <string name="package_action_confirmation_limits">Нажатие «Передать в Termux» и есть подтверждение; APT продолжит без второго вопроса. Cyber Studio не гарантирует откат. Вывод придёт после завершения, без живого потока. Если ответ потеряется, статус будет «неизвестно»; автоматического повтора не будет.</string>
+    <string name="state_change_cancel">Отмена</string>
+    <string name="file_action_confirm_title">Проверьте операцию с файлами Termux</string>
+    <string name="file_write_confirm_button">Создать файл</string>
+    <string name="file_write_confirmation_message">Создать новый документ в выбранной папке Termux HOME?\n\nИмя: %1$s\nПапка: %2$s\nРазмер UTF-8: %3$d байт\nSHA-256: %4$s\nФрагмент: %5$s\n\nСуществующие файлы не перезаписываются. Если имя занято, провайдер может добавить суффикс. Будет записан только текст; он не запускается. Автоматического повтора не будет.</string>
+    <string name="project_create_confirm_title">Проверьте создание стартового проекта</string>
+    <string name="project_create_confirm_button">Создать проект</string>
+    <string name="project_create_confirmation_message">Создать новую папку проекта в выбранной папке Termux HOME?\n\nПроект: %1$s\nПапка: %2$s\nФиксированный исходный файл: %3$s\nСоздаваемые файлы: %4$s\n\nСуществующие документы не перезаписываются. Если имя проекта занято, провайдер может добавить суффикс. После сбоя может остаться частичный проект — проверьте его перед новой попыткой. Автоматического повтора не будет.</string>
+    <string name="script_run_confirm_title">Запустить выбранный скрипт Termux?</string>
+    <string name="script_run_confirm_button">Запустить скрипт</string>
+    <string name="script_run_confirmation_message">Запустить этот файл фиксированным интерпретатором?\n\nФайл: %1$s\nИнтерпретатор: %2$s\nРазмер исходника: %3$d байт\nSHA-256: %4$s\nРабочая папка: %5$s\n\nСкрипт целиком выполняется с правами пользователя Termux. Он не изолирован и не проверен на безопасность; может читать и менять файлы Termux или использовать сеть. Перед отправкой Cyber Studio повторно проверит хеш содержимого, но файл всё ещё может измениться до того, как Termux откроет его. Дополнительных аргументов, живого вывода, остановки или автоматического повтора нет. Подтверждайте только если доверяете этому скрипту.</string>
+</resources>

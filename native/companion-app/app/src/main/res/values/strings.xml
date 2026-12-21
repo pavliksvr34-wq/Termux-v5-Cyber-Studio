@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cyber Studio</string>
+    <string name="clear_history_title">Clear saved task history?</string>
+    <string name="clear_history_message">This removes only task history stored by Cyber Studio. It does not undo actions already sent to Termux or delete files they created. A Termux action may still be running; clearing its record can discard a result that arrives later. Termux settings are unchanged.</string>
+    <string name="clear_history_button">Clear task history</string>
+    <string name="clear_history_pending_title">A recent task is still awaiting a result</string>
+    <string name="clear_history_pending_message">Cyber Studio will not clear history while a task is within its 45-second response window. After that it is shown as unknown; clearing history does not cancel anything Termux may still be running.</string>
+    <string name="clear_history_failed_notice">Cyber Studio could not clear its saved results.</string>
+    <string name="copy_setting_clipboard_label">Termux external-app setting</string>
+    <string name="copy_setting_failed_notice">The clipboard is not available.</string>
+    <string name="copy_starter_template_label">Cyber Studio starter file</string>
+    <string name="share_report_subject">Cyber Studio Termux connection check</string>
+    <string name="share_report_chooser">Share result</string>
+    <string name="share_result_unavailable_notice">Android could not open the sharing options.</string>
+    <string name="share_report_heading">Cyber Studio — Termux connection check</string>
+    <string name="share_report_status">Status:</string>
+    <string name="share_report_time">Time:</string>
+    <string name="share_report_exit_code">Exit code:</string>
+    <string name="share_report_termux_error">Termux error code:</string>
+    <string name="share_report_message">Termux message:</string>
+    <string name="share_report_stdout">Output:</string>
+    <string name="share_report_stderr">Error output:</string>
+    <string name="share_report_truncated">Note: output was truncated.</string>
+    <string name="share_report_local_only">Shared from a saved result in Cyber Studio.</string>
+    <string name="package_action_confirm_title">Review Termux package action</string>
+    <string name="package_action_cancel">Cancel</string>
+    <string name="package_action_confirm_button">Send to Termux</string>
+    <string name="package_action_confirmation_summary">Requested action:\n%1$s</string>
+    <string name="package_action_refresh_warning">This refreshes package indexes from repositories configured in Termux. It uses the network and writes the local package index.</string>
+    <string name="package_action_upgrade_warning">This attempts to upgrade all packages that APT currently marks as upgradable. Packages may be downloaded and replaced; APT resolves dependencies.</string>
+    <string name="package_action_install_warning">This requests installation of exactly the package IDs listed above. APT may download packages and install dependencies.</string>
+    <string name="package_action_remove_warning">This requests removal, not purge, of exactly the package IDs listed above. Package maintainer scripts may run; installed package state will change.</string>
+    <string name="package_action_generic_warning">This action changes package state owned by the original Termux app.</string>
+    <string name="package_action_confirmation_limits">Pressing “Send to Termux” is the confirmation; APT will continue without another prompt. Cyber Studio cannot guarantee rollback. Output arrives after the operation, not as a live stream. If the callback is lost, the result is unknown and will not be retried.</string>
+    <string name="state_change_cancel">Cancel</string>
+    <string name="file_action_confirm_title">Review Termux file operation</string>
+    <string name="file_write_confirm_button">Create file</string>
+    <string name="file_write_confirmation_message">Create a new document in the selected Termux HOME folder?\n\nName: %1$s\nFolder: %2$s\nUTF-8 bytes: %3$d\nSHA-256: %4$s\nPreview: %5$s\n\nNo existing file will be overwritten. The provider may add a suffix if the name already exists. This writes text only and does not run it. No automatic retry will be made.</string>
+    <string name="project_create_confirm_title">Review starter-project creation</string>
+    <string name="project_create_confirm_button">Create project</string>
+    <string name="project_create_confirmation_message">Create a new project folder in the selected Termux HOME folder?\n\nProject: %1$s\nFolder: %2$s\nFixed source: %3$s\nFiles to create: %4$s\n\nNo existing documents are overwritten. The provider may add a suffix if the project name already exists. A failure after creation may leave a partial project; inspect it before trying again. No automatic retry will be made.</string>
+    <string name="script_run_confirm_title">Run the selected Termux script?</string>
+    <string name="script_run_confirm_button">Run script</string>
+    <string name="script_run_confirmation_message">Run this file with the fixed interpreter?\n\nFile: %1$s\nInterpreter: %2$s\nSource size: %3$d bytes\nSHA-256: %4$s\nWorking directory: %5$s\n\nThe full script runs with the Termux user’s privileges. It is not sandboxed or security-scanned and may read or change Termux files or use the network. Cyber Studio rechecks the content hash before dispatch, but the file may still change before Termux opens it. There are no extra arguments, live output, stop control, or automatic retry. Confirm only if you trust this script.</string>
+</resources>
