@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ThemeConfig, ThemeId } from '../types';
+import React, { useState, useEffect, useRef } from 'react';
+import { AppTab, ThemeConfig, ThemeId } from '../types';
 import { THEMES } from '../utils/themes';
 import { sounds } from '../utils/audio';
 import {
@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 
 interface NavbarProps {
-  activeTab: string;
-  onTabChange: (tabId: string) => void;
+  activeTab: AppTab;
+  onTabChange: (tabId: AppTab) => void;
   currentTheme: ThemeConfig;
   onThemeChange: (themeId: ThemeId) => void;
   onToggleMatrix: () => void;
@@ -33,11 +33,31 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(sounds.muted);
   const [showThemeMenu, setShowThemeMenu] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Закрытие меню тем по клику вне и по Escape
+  useEffect(() => {
+    if (!showThemeMenu) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setShowThemeMenu(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowThemeMenu(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showThemeMenu]);
 
   const toggleSound = () => {
-    sounds.muted = !sounds.muted;
-    setIsMuted(sounds.muted);
-    if (!sounds.muted) {
+    const muted = sounds.toggleMuted();
+    setIsMuted(muted);
+    if (!muted) {
       sounds.playKeyClick();
     }
   };
@@ -47,16 +67,18 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'inspect', label: 'Анализатор v5.b64', icon: Binary, badge: '50 chunks' },
     { id: 'arena', label: '«Кто Лучше?»', icon: Trophy, badge: 'Битва' },
     { id: 'build', label: 'Сборщик Проектов', icon: Hammer, badge: 'Build Hub' }
-  ];
+  ] as const;
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16">
         {/* Brand / Title */}
         <div className="flex items-center gap-3">
-          <div
+          <button
+            type="button"
             onClick={() => onTabChange('terminal')}
-            className="cursor-pointer flex items-center gap-2.5 group"
+            aria-label="Открыть терминал"
+            className="cursor-pointer flex items-center gap-2.5 group bg-transparent border-0 p-0 text-left"
           >
             <div
               className="h-9 w-9 rounded-xl flex items-center justify-center font-mono font-black text-sm shadow-lg transition-transform group-hover:scale-105"
@@ -82,7 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 Сборка ~/v5.b64 • «Кто сделает лучше?»
               </p>
             </div>
-          </div>
+          </button>
         </div>
 
         {/* Desktop Navigation Tabs */}
@@ -134,6 +156,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onToggleMatrix();
             }}
             title="Запустить эффект Матрицы (cmatrix)"
+            aria-label="Запустить эффект Матрицы (cmatrix)"
             className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:bg-zinc-800 px-3 py-1.5 text-xs font-mono text-emerald-400 transition-all active:scale-95"
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -144,19 +167,23 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={toggleSound}
             title={isMuted ? 'Включить звук' : 'Выключить звук'}
+            aria-label={isMuted ? 'Включить звук' : 'Выключить звук'}
+            aria-pressed={isMuted}
             className="p-2 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all active:scale-95"
           >
             {isMuted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
           </button>
 
           {/* Theme Switcher */}
-          <div className="relative">
+          <div className="relative" ref={themeMenuRef}>
             <button
               onClick={() => {
                 sounds.playKeyClick();
                 setShowThemeMenu(!showThemeMenu);
               }}
               title="Выбрать цветовую тему"
+              aria-label="Выбрать цветовую тему"
+              aria-expanded={showThemeMenu}
               className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 transition-all active:scale-95"
             >
               <Palette className="h-4 w-4" style={{ color: currentTheme.accent }} />
@@ -190,6 +217,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Mobile Menu Button */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            aria-label={mobileMenuOpen ? 'Закрыть меню' : 'Открыть меню'}
+            aria-expanded={mobileMenuOpen}
             className="md:hidden p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}

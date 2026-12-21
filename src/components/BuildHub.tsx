@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { sounds } from '../utils/audio';
+import { useCopy } from '../utils/clipboard';
 import confetti from 'canvas-confetti';
 import {
   Hammer,
@@ -69,21 +70,26 @@ export const BuildHub: React.FC = () => {
   const [buildLogs, setBuildLogs] = useState<string[]>([]);
   const [buildProgress, setBuildProgress] = useState<number>(0);
   const [buildSuccess, setBuildSuccess] = useState<boolean>(false);
-  const [copiedArtifact, setCopiedArtifact] = useState<boolean>(false);
   const [demoOutput, setDemoOutput] = useState<string | null>(null);
+  const { status: copyStatus, copy } = useCopy();
 
   const startBuild = () => {
     sounds.playCommandEnter();
-    setIsBuilding(true);
     setBuildLogs([]);
     setBuildProgress(0);
     setBuildSuccess(false);
     setDemoOutput(null);
+    setIsBuilding(true);
+  };
 
+  // Симуляция конвейера живёт в useEffect: интервал очищается при
+  // размонтировании — звуки шагов больше не доигрывают после ухода со вкладки.
+  useEffect(() => {
+    if (!isBuilding) return;
     const stages = selectedTemplate.stages;
     let currentStage = 0;
 
-    const interval = setInterval(() => {
+    const interval = window.setInterval(() => {
       if (currentStage < stages.length) {
         const stageName = stages[currentStage];
         sounds.playKeyClick();
@@ -94,7 +100,7 @@ export const BuildHub: React.FC = () => {
         currentStage++;
         setBuildProgress(Math.round((currentStage / stages.length) * 100));
       } else {
-        clearInterval(interval);
+        window.clearInterval(interval);
         setIsBuilding(false);
         setBuildSuccess(true);
         sounds.playSuccess();
@@ -105,13 +111,15 @@ export const BuildHub: React.FC = () => {
         });
         setBuildLogs((prev) => [
           ...prev,
-          `\n✓ СБОРКА УСПЕШНО ЗАВЕРШЕНА: 0 ошибок, 0 предупреждений`,
-          `✓ Размер артефакта: 204.69 kB (SingleFile bundle)`,
-          `✓ Проект собран через нативный Termux toolchain!`
+          '',
+          '✓ СБОРКА УСПЕШНО ЗАВЕРШЕНА: 0 ошибок, 0 предупреждений',
+          '✓ Размер артефакта: 204.69 kB (SingleFile bundle)',
+          '✓ Проект собран через нативный Termux toolchain!'
         ]);
       }
     }, 600);
-  };
+    return () => window.clearInterval(interval);
+  }, [isBuilding, selectedTemplate]);
 
   const handleRunDemo = () => {
     sounds.playMatrixBeep();
@@ -124,11 +132,10 @@ export const BuildHub: React.FC = () => {
     }
   };
 
-  const handleCopyArtifact = () => {
+  const handleCopyLog = () => {
     sounds.playKeyClick();
-    navigator.clipboard.writeText(`// Built artifact: ${selectedTemplate.title}\n// Ready for production`);
-    setCopiedArtifact(true);
-    setTimeout(() => setCopiedArtifact(false), 2000);
+    // Копируется реально собранный лог конвейера (не заглушка «кода артефакта»)
+    void copy(buildLogs.join('\n') || '(лог пуст — запустите сборку)');
   };
 
   return (
@@ -181,6 +188,7 @@ export const BuildHub: React.FC = () => {
                   sounds.playKeyClick();
                   setSelectedTemplate(tmpl);
                   setBuildLogs([]);
+                  setBuildProgress(0);
                   setBuildSuccess(false);
                   setDemoOutput(null);
                 }
@@ -277,11 +285,19 @@ export const BuildHub: React.FC = () => {
               </button>
 
               <button
-                onClick={handleCopyArtifact}
+                onClick={handleCopyLog}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-xs text-zinc-200 transition-all"
               >
-                {copiedArtifact ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                Скопировать код
+                {copyStatus === 'ok' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copyStatus === 'ok'
+                  ? 'Скопировано'
+                  : copyStatus === 'fail'
+                    ? 'Не удалось скопировать'
+                    : 'Скопировать лог'}
               </button>
             </div>
           </div>

@@ -1,7 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { TerminalLine, ThemeConfig, ProcessItem } from '../types';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { TerminalLine, ThemeConfig, ProcessItem, AppTab } from '../types';
 import { sounds } from '../utils/audio';
-import { RAW_PAYLOAD_STRING } from '../data/userPayload';
+import { executeCommand, formatSandboxOutput } from '../utils/terminalCommands';
+import { runIsolated } from '../utils/sandbox';
 import {
   Terminal as TerminalIcon,
   Maximize2,
@@ -11,18 +12,26 @@ import {
   HelpCircle
 } from 'lucide-react';
 
+interface PendingCommand {
+  text: string;
+  nonce: number;
+}
+
 interface TerminalViewProps {
   theme: ThemeConfig;
   onRunCMatrix: () => void;
-  onSwitchTab: (tabId: string) => void;
-  initialCommand?: string;
+  onSwitchTab: (tabId: AppTab) => void;
+  /** Одноразовая команда, подставленная извне (напр. из инспектора). */
+  initialCommand?: PendingCommand | null;
+  onCommandConsumed: () => void;
 }
 
 export const TerminalView: React.FC<TerminalViewProps> = ({
   theme,
   onRunCMatrix,
   onSwitchTab,
-  initialCommand
+  initialCommand,
+  onCommandConsumed
 }) => {
   const [lines, setLines] = useState<TerminalLine[]>([
     {
@@ -50,9 +59,14 @@ Type 'help' to view available commands.
     'bash', 'coreutils', 'bzip2', 'tar', 'openssl', 'nodejs', 'git', 'termux-tools'
   ]);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [ctrlActive, setCtrlActive] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const idSeqRef = useRef(0);
+  const consumedNonceRef = useRef<number | null>(null);
+
+  const makeId = useCallback(() => `t-${++idSeqRef.current}`, []);
 
   const scrollToBottom = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -62,11 +76,15 @@ Type 'help' to view available commands.
     scrollToBottom();
   }, [lines, isHtopActive]);
 
+  // Выход из полноэкранного режима по Escape
   useEffect(() => {
-    if (initialCommand) {
-      handleExecuteCommand(initialCommand);
-    }
-  }, [initialCommand]);
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isFullscreen]);
 
   // Handle Htop live process updating
   const [processes, setProcesses] = useState<ProcessItem[]>([
@@ -94,338 +112,95 @@ Type 'help' to view available commands.
     const cmd = rawCmd.trim();
     if (!cmd) return;
 
-    sounds.playCommandEnter();
-
-    // add to history
     setHistory((prev) => [...prev, cmd]);
     setHistoryIdx(-1);
 
-    const inputLine: TerminalLine = {
-      id: `in-${Date.now()}`,
-      type: 'input',
-      content: cmd,
-      timestamp: new Date().toLocaleTimeString()
-    };
+    const result = executeCommand(cmd, {
+      installedPkgs,
+      isHtopActive,
+      makeId
+    });
 
-    const args = cmd.split(' ');
-    const root = args[0].toLowerCase();
+    for (const fx of result.effects) {
+      switch (fx.type) {
+        case 'sound':
+          if (fx.name === 'enter') sounds.playCommandEnter();
+          else if (fx.name === 'success') sounds.playSuccess();
+          else if (fx.name === 'error') sounds.playError();
+          else sounds.playKeyClick();
+          break;
+        case 'switchTab':
+          onSwitchTab(fx.tab);
+          break;
+        case 'runCMatrix':
+          onRunCMatrix();
+          break;
+        case 'setHtop':
+          setIsHtopActive(fx.active);
+          break;
+        case 'installPkg':
+          setInstalledPkgs((prev) => (prev.includes(fx.pkg) ? prev : [...prev, fx.pkg]));
+          break;
+      }
+    }
 
-    const newLines: TerminalLine[] = [inputLine];
+    if (result.clearScreen) {
+      setLines([]);
+      setInputVal('');
+      return;
+    }
 
-    switch (root) {
-      case 'clear':
-      case 'cls':
+    setLines((prev) => [...prev, ...result.lines]);
+    setInputVal('');
+
+    // node -e / python -c: выполняются в изолированной песочнице (Worker + таймаут)
+    if (result.sandbox) {
+      const { code } = result.sandbox;
+      runIsolated(code, { timeoutMs: 3000 }).then((res) => {
+        if (!res.ok) sounds.playError();
+        setLines((prev) => [
+          ...prev,
+          { id: makeId(), type: res.ok ? 'output' : 'error', content: formatSandboxOutput(res) }
+        ]);
+      });
+    }
+  };
+
+  // Одноразовое выполнение подставленной команды: nonce-защита от повторного
+  // выполнения при возврате на вкладку и от двойного вызова эффекта в StrictMode.
+  const handleExecuteCommandRef = useRef<(rawCmd: string) => void>(() => {});
+  useEffect(() => {
+    handleExecuteCommandRef.current = handleExecuteCommand;
+  });
+  useEffect(() => {
+    if (initialCommand && consumedNonceRef.current !== initialCommand.nonce) {
+      consumedNonceRef.current = initialCommand.nonce;
+      handleExecuteCommandRef.current(initialCommand.text);
+      onCommandConsumed();
+    }
+  }, [initialCommand, onCommandConsumed]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Липкий модификатор CTRL: ^C — прервать/выйти из htop, ^L — очистить экран
+    if (ctrlActive && e.key.length === 1) {
+      e.preventDefault();
+      const key = e.key.toLowerCase();
+      setCtrlActive(false);
+      if (key === 'c') {
+        sounds.playKeyClick();
+        setLines((prev) => [...prev, { id: makeId(), type: 'system', content: '^C' }]);
+        setInputVal('');
+        if (isHtopActive) setIsHtopActive(false);
+        return;
+      }
+      if (key === 'l') {
+        sounds.playKeyClick();
         setLines([]);
         setInputVal('');
         return;
-
-      case 'help':
-      case '?':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: `★ ДОСТУПНЫЕ КОМАНДЫ TERMUX:
---------------------------------------------------------------
-• cat ~/v5.b64            - Показать переданные чанки архива v5
-• bzip2 -dc ~/v5.b64      - Декодировать и проверить CRC потока v5.b64
-• neofetch                - Системный отчет Termux & Android
-• cmatrix                 - Запустить интерактивную анимацию Матрицы
-• htop / top              - Монитор процессов и нагрузка памяти
-• pkg install <pkg>       - Установить пакет (python, clang, rust, cmatrix)
-• pkg list                - Список установленных пакетов
-• node -e "<code>"        - Запуск JavaScript выражений
-• python -c "<code>"      - Запуск Python/Math выражений
-• arena                   - Перейти в арену дуэлей «Кто Лучше»
-• build                   - Открыть сборщик проектов Termux
-• inspect                 - Открыть бинарный инспектор чанков
-• ls / pwd / uname / date - Стандартные утилиты POSIX
-• clear                   - Очистить экран терминала
---------------------------------------------------------------`
-        });
-        break;
-
-      case 'cat':
-        if (args.includes('~/v5.b64') || args.includes('v5.b64')) {
-          if (args.includes('head') || cmd.includes('head')) {
-            const first10 = RAW_PAYLOAD_STRING.split('\n').slice(0, 10).join('\n');
-            newLines.push({
-              id: `out-${Date.now()}`,
-              type: 'output',
-              content: `${first10}\n... [еще 40 чанков, используйте 'inspect' для полного разбора]`
-            });
-          } else {
-            newLines.push({
-              id: `out-${Date.now()}`,
-              type: 'output',
-              content: RAW_PAYLOAD_STRING
-            });
-          }
-        } else if (args[1]) {
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'output',
-            content: `cat: ${args[1]}: No such file or directory`
-          });
-        } else {
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'output',
-            content: 'cat: missing operand'
-          });
-        }
-        break;
-
-      case 'bzip2':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'success',
-          content: `[+] Анализ потока bzip2 ~/v5.b64:
-- Заголовок контейнера: BZh9 (900k блок) -> OK
-- Блочная магия Пи: 0x314159265359 (1AY&SY) -> OK
-- Контрольная сумма: 0xDBAE4183 -> OK
-- Декодировано Хаффманом: 4156 символов (BWT 9240 байт)
-- Статус: Обнаружен исходный код с UTF-8 кириллицей и C/JS синтаксисом.
-- Замечание: Поток обрезан на 50 чанке (буфер Termux).
-Готов к компиляции в модуле 'build'!`
-        });
-        break;
-
-      case 'neofetch':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: `       _             u0_a248@localhost
-      | |            -----------------
-  _  _| |_ _   _     OS: Termux / Android 14 (Linux 6.1 aarch64)
- / _(_   _) | | |    Host: Snapdragon 8 Gen 3 Mobile Virtualized
-| (_) | |_| |_| |    Kernel: 6.1.43-termux-pro-v5
- \\___/ \\__)_____/    Uptime: 4 days, 18 hours, 32 mins
-                     Packages: ${installedPkgs.length} (pkg/dpkg/npm)
-                     Shell: bash 5.2.26
-                     Terminal: termux-web-v5-pty
-                     CPU: Cortex-X4 @ 3.30GHz (8 cores)
-                     Memory: 1140MiB / 8192MiB
-                     Project: v5.b64 Assembly Challenge`
-        });
-        break;
-
-      case 'cmatrix':
-        onRunCMatrix();
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'system',
-          content: '[cmatrix запущен в фоновом режиме. Нажмите ESC для выхода]'
-        });
-        break;
-
-      case 'htop':
-      case 'top':
-        setIsHtopActive(true);
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'system',
-          content: '[HTOP активен. Введите "q" или нажмите кнопку CLR для выхода]'
-        });
-        break;
-
-      case 'q':
-        if (isHtopActive) {
-          setIsHtopActive(false);
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'system',
-            content: 'htop завершен.'
-          });
-        } else {
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'output',
-            content: 'Нечего завершать.'
-          });
-        }
-        break;
-
-      case 'pkg':
-        if (args[1] === 'install') {
-          const pkgName = args[2] || 'app';
-          if (!installedPkgs.includes(pkgName)) {
-            setInstalledPkgs((prev) => [...prev, pkgName]);
-          }
-          sounds.playSuccess();
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'success',
-            content: `Updating database...
-Fetching https://packages.termux.dev/apt/termux-main ...
-Unpacking ${pkgName} (v2.1.4-arm64)...
-Setting up ${pkgName}...
-Success! Пакет '${pkgName}' готов к использованию.`
-          });
-        } else if (args[1] === 'list') {
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'output',
-            content: `Установленные пакеты: ${installedPkgs.join(', ')}`
-          });
-        } else {
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'output',
-            content: "Использование: pkg install <name> | pkg list | pkg update"
-          });
-        }
-        break;
-
-      case 'node':
-        if (args[1] === '-e' || args[1] === '-p') {
-          const code = args.slice(2).join(' ').replace(/^["']|["']$/g, '');
-          try {
-            // safe evaluation for math / basic expressions
-            const fn = new Function(`return (${code})`);
-            const res = fn();
-            newLines.push({
-              id: `out-${Date.now()}`,
-              type: 'output',
-              content: String(res)
-            });
-          } catch (err: any) {
-            sounds.playError();
-            newLines.push({
-              id: `out-${Date.now()}`,
-              type: 'error',
-              content: `EvalError: ${err.message}`
-            });
-          }
-        } else {
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'output',
-            content: 'Node.js v22.14.0 (Termux build). Используйте: node -e "Math.sqrt(256) * 10"'
-          });
-        }
-        break;
-
-      case 'python':
-      case 'python3':
-        if (args[1] === '-c') {
-          const code = args.slice(2).join(' ').replace(/^["']|["']$/g, '');
-          try {
-            // simple safe eval emulation
-            const sanitized = code.replace(/print\((.*)\)/, '$1');
-            const fn = new Function(`return (${sanitized})`);
-            const res = fn();
-            newLines.push({
-              id: `out-${Date.now()}`,
-              type: 'output',
-              content: String(res)
-            });
-          } catch (err: any) {
-            sounds.playError();
-            newLines.push({
-              id: `out-${Date.now()}`,
-              type: 'error',
-              content: `SyntaxError: ${err.message}`
-            });
-          }
-        } else {
-          newLines.push({
-            id: `out-${Date.now()}`,
-            type: 'output',
-            content: 'Python 3.12.3 (Termux aarch64). Используйте: python -c "print(42 ** 2)"'
-          });
-        }
-        break;
-
-      case 'arena':
-        onSwitchTab('arena');
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'success',
-          content: 'Переход в арену битв «Кто Лучше»...'
-        });
-        break;
-
-      case 'build':
-        onSwitchTab('build');
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'success',
-          content: 'Переход в Сборщик Проектов Termux...'
-        });
-        break;
-
-      case 'inspect':
-        onSwitchTab('inspect');
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'success',
-          content: 'Переход в Анализатор чанков v5.b64...'
-        });
-        break;
-
-      case 'ls':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: 'v5.b64  package.json  src/  dist/  Makefile  README.md  .bashrc'
-        });
-        break;
-
-      case 'pwd':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: '/data/data/com.termux/files/home'
-        });
-        break;
-
-      case 'whoami':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: 'u0_a248'
-        });
-        break;
-
-      case 'uname':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: 'Linux localhost 6.1.43-android14-arm64 #1 SMP PREEMPT aarch64 GNU/Linux'
-        });
-        break;
-
-      case 'date':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: new Date().toString()
-        });
-        break;
-
-      case 'echo':
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'output',
-          content: args.slice(1).join(' ')
-        });
-        break;
-
-      default:
-        sounds.playError();
-        newLines.push({
-          id: `out-${Date.now()}`,
-          type: 'error',
-          content: `termux: command not found: ${root}. Введите 'help' для списка доступных команд.`
-        });
-        break;
+      }
+      return;
     }
-
-    setLines((prev) => [...prev, ...newLines]);
-    setInputVal('');
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       handleExecuteCommand(inputVal);
     } else if (e.key === 'ArrowUp') {
@@ -464,6 +239,8 @@ Success! Пакет '${pkgName}' готов к использованию.`
     if (btn === 'ESC') {
       if (isHtopActive) setIsHtopActive(false);
       setInputVal('');
+    } else if (btn === 'CTRL') {
+      setCtrlActive((v) => !v);
     } else if (btn === 'TAB') {
       const candidates = ['cat ~/v5.b64', 'bzip2 -dc ~/v5.b64', 'neofetch', 'cmatrix', 'htop', 'help', 'build', 'arena'];
       const match = candidates.find((c) => c.startsWith(inputVal.trim()));
@@ -513,9 +290,25 @@ Success! Пакет '${pkgName}' готов к использованию.`
       >
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 mr-2">
-            <span className="h-3 w-3 rounded-full bg-red-500/80 inline-block hover:opacity-100 cursor-pointer" onClick={() => setLines([])} />
-            <span className="h-3 w-3 rounded-full bg-yellow-500/80 inline-block hover:opacity-100 cursor-pointer" />
-            <span className="h-3 w-3 rounded-full bg-green-500/80 inline-block hover:opacity-100 cursor-pointer" onClick={() => setIsFullscreen(!isFullscreen)} />
+            <button
+              type="button"
+              aria-label="Очистить терминал"
+              onClick={() => {
+                sounds.playKeyClick();
+                setLines([]);
+              }}
+              className="h-3 w-3 rounded-full bg-red-500/80 hover:opacity-100 cursor-pointer border-none p-0"
+            />
+            <span
+              aria-hidden="true"
+              className="h-3 w-3 rounded-full bg-yellow-500/80 inline-block"
+            />
+            <button
+              type="button"
+              aria-label={isFullscreen ? 'Свернуть терминал' : 'Развернуть терминал'}
+              onClick={() => setIsFullscreen(!isFullscreen)}
+              className="h-3 w-3 rounded-full bg-green-500/80 hover:opacity-100 cursor-pointer border-none p-0"
+            />
           </div>
           <TerminalIcon className="h-4 w-4" style={{ color: theme.accent }} />
           <span className="text-xs font-mono font-semibold" style={{ color: theme.text }}>
@@ -530,6 +323,7 @@ Success! Пакет '${pkgName}' готов к использованию.`
           <button
             onClick={() => handleExecuteCommand('help')}
             title="Справка"
+            aria-label="Справка по командам"
             className="p-1.5 rounded hover:bg-zinc-800/60 text-zinc-400 hover:text-white transition-colors"
           >
             <HelpCircle className="h-4 w-4" />
@@ -537,6 +331,7 @@ Success! Пакет '${pkgName}' готов к использованию.`
           <button
             onClick={() => setLines([])}
             title="Очистить"
+            aria-label="Очистить терминал"
             className="p-1.5 rounded hover:bg-zinc-800/60 text-zinc-400 hover:text-white transition-colors"
           >
             <Trash2 className="h-4 w-4" />
@@ -544,6 +339,7 @@ Success! Пакет '${pkgName}' готов к использованию.`
           <button
             onClick={() => setIsFullscreen(!isFullscreen)}
             title={isFullscreen ? 'Свернуть' : 'Развернуть'}
+            aria-label={isFullscreen ? 'Свернуть терминал' : 'Развернуть терминал'}
             className="p-1.5 rounded hover:bg-zinc-800/60 text-zinc-400 hover:text-white transition-colors"
           >
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -687,15 +483,17 @@ Success! Пакет '${pkgName}' готов к использованию.`
           borderColor: theme.border
         }}
       >
-        {['ESC', 'TAB', 'CTRL', 'ALT', '-', '/', '|', '~', '▲', '▼', 'CLR'].map((btn) => (
+        {['ESC', 'TAB', 'CTRL', '-', '/', '|', '~', '▲', '▼', 'CLR'].map((btn) => (
           <button
             key={btn}
             onClick={() => handleHelperButton(btn)}
+            aria-pressed={btn === 'CTRL' ? ctrlActive : undefined}
             className="flex-shrink-0 min-w-[34px] px-2 py-1 text-xs font-mono font-bold rounded border transition-all active:scale-95"
             style={{
               backgroundColor: theme.codeBg,
-              borderColor: theme.border,
-              color: theme.accent
+              borderColor: btn === 'CTRL' && ctrlActive ? theme.accent : theme.border,
+              color: theme.accent,
+              boxShadow: btn === 'CTRL' && ctrlActive ? `0 0 8px ${theme.glow}` : undefined
             }}
           >
             {btn}

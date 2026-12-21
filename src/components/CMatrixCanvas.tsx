@@ -31,6 +31,15 @@ export const CMatrixCanvas: React.FC<CMatrixCanvasProps> = ({
       if (!canvas) return;
       width = canvas.width = canvas.parentElement?.clientWidth || window.innerWidth;
       height = canvas.height = canvas.parentElement?.clientHeight || window.innerHeight;
+      // Пересобираем колонки под новый размер: дождь покрывает всю ширину
+      const cols = Math.max(1, Math.floor(width / fontSize));
+      if (cols > drops.length) {
+        for (let i = drops.length; i < cols; i++) {
+          drops.push(Math.floor(Math.random() * -50));
+        }
+      } else if (cols < drops.length) {
+        drops.length = cols;
+      }
     };
 
     window.addEventListener('resize', handleResize);

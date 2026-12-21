@@ -1,11 +1,28 @@
 // Synthesized Web Audio effects (no external network audio dependencies)
+import { readStoredBool, writeStored } from './persistence';
+
+const MUTED_KEY = 'cv5.muted';
+
 class SoundManager {
   private ctx: AudioContext | null = null;
   public muted: boolean = false;
 
+  constructor() {
+    this.muted = readStoredBool(MUTED_KEY, false);
+  }
+
+  /** Переключает звук и сохраняет выбор в localStorage. */
+  toggleMuted(): boolean {
+    this.muted = !this.muted;
+    writeStored(MUTED_KEY, this.muted ? '1' : '0');
+    return this.muted;
+  }
+
   private initCtx() {
     if (!this.ctx && typeof window !== 'undefined') {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ??
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
@@ -63,7 +80,7 @@ class SoundManager {
 
       osc.start();
       osc.stop(this.ctx.currentTime + 0.08);
-    } catch {}
+    } catch { /* звук недоступен — игнорируем */ }
   }
 
   // Command error buzzer
@@ -88,7 +105,7 @@ class SoundManager {
 
       osc.start();
       osc.stop(this.ctx.currentTime + 0.15);
-    } catch {}
+    } catch { /* звук недоступен — игнорируем */ }
   }
 
   // Success fanfare / victory chime
@@ -117,7 +134,7 @@ class SoundManager {
         osc.start(startTime);
         osc.stop(startTime + 0.3);
       });
-    } catch {}
+    } catch { /* звук недоступен — игнорируем */ }
   }
 
   // Matrix futuristic beep
@@ -142,7 +159,7 @@ class SoundManager {
 
       osc.start();
       osc.stop(this.ctx.currentTime + 0.06);
-    } catch {}
+    } catch { /* звук недоступен — игнорируем */ }
   }
 }
 
