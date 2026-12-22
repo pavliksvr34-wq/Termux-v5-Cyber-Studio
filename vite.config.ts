@@ -16,4 +16,8 @@ export default defineConfig({
       "@": path.resolve(__dirname, "src"),
     },
   },
+  server: {
+    // Песочничный превью-прокси: разрешаем поддомены *.e2b.app (dev only).
+    allowedHosts: [".e2b.app"],
+  },
 });
