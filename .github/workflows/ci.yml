@@ -55,3 +55,35 @@ jobs:
             bash "$s"
             echo "::endgroup::"
           done
+
+  companion-apk:
+    name: Companion APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - name: Android SDK (platform 36)
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name sdkmanager -type f 2>/dev/null | head -n1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found; ANDROID_HOME=${ANDROID_HOME:-unset}; PATH=$PATH"
+            exit 1
+          fi
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Собрать APK (flavor production, debug-подпись)
+        run: gradle -p native/companion-app :app:assembleProductionDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyber-studio-companion-apk
+          path: native/companion-app/app/build/outputs/apk/production/debug/*.apk
+          if-no-files-found: error
